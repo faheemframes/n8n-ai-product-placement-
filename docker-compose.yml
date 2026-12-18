@@ -1,0 +1,39 @@
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: sucksi-n8n
+    restart: unless-stopped
+    ports:
+      - "${N8N_PORT:-5678}:5678"
+    environment:
+      # Core n8n config
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-http}
+      - N8N_SECURE_COOKIE=${N8N_SECURE_COOKIE:-false}
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678/}
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-UTC}
+      # Allow Code nodes to read workflow config env vars safely
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      # Pipeline mode & optional API credentials (never hardcode secrets here)
+      - MOCK_MODE=${MOCK_MODE:-true}
+      - LLM_API_URL=${LLM_API_URL:-https://api.openai.com/v1/chat/completions}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-gpt-4o-mini}
+      - IMAGE_EDIT_PROVIDER=${IMAGE_EDIT_PROVIDER:-none}
+      - IMAGE_EDIT_API_URL=${IMAGE_EDIT_API_URL:-}
+      - IMAGE_EDIT_API_KEY=${IMAGE_EDIT_API_KEY:-}
+      - IMAGE_EDIT_MODEL=${IMAGE_EDIT_MODEL:-}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5678/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  n8n_data:
+    name: sucksi_n8n_data

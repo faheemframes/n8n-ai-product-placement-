@@ -1,0 +1,20 @@
+{
+  "name": "sucksi-ai-product-placement",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Three-stage AI product placement n8n automation pipeline for SUCKSI energy lollipops.",
+  "scripts": {
+    "test": "node scripts/test-workflow.mjs",
+    "test:live": "node scripts/test-workflow.mjs --live",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "typecheck:frontend": "npm --prefix frontend run typecheck",
+    "n8n:up": "docker compose up -d",
+    "n8n:down": "docker compose down",
+    "n8n:logs": "docker compose logs -f n8n",
+    "runner:local": "node scripts/run-workflow-local.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

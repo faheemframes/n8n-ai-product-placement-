@@ -1,0 +1,457 @@
+{
+  "name": "sucksi-ai-product-placement",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sucksi-product-placement",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [160, 360],
+      "webhookId": "sucksi-product-placement-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json || {};\nconst payload = raw.body && typeof raw.body === 'object' ? raw.body : raw;\n\nconst errors = [];\n\nconst isValidHttpUrl = (value) => {\n  if (typeof value !== 'string') return false;\n  const trimmed = value.trim();\n  if (!trimmed) return false;\n  return /^https?:\\/\\/[^\\s/?#]+(?:[/?#][^\\s]*)?$/i.test(trimmed);\n};\n\nconst productImageUrl = typeof payload.product_image_url === 'string' ? payload.product_image_url.trim() : '';\nconst sceneImageUrl = typeof payload.scene_image_url === 'string' ? payload.scene_image_url.trim() : '';\nconst productDescription = typeof payload.product_description === 'string' ? payload.product_description.trim() : '';\nconst brandName = typeof payload.brand_name === 'string' && payload.brand_name.trim()\n  ? payload.brand_name.trim()\n  : 'SUCKSI';\n\nif (!isValidHttpUrl(productImageUrl)) {\n  errors.push({\n    field: 'product_image_url',\n    message: 'Must be a valid http:// or https:// image URL.'\n  });\n}\n\nif (!isValidHttpUrl(sceneImageUrl)) {\n  errors.push({\n    field: 'scene_image_url',\n    message: 'Must be a valid http:// or https:// image URL.'\n  });\n}\n\nif (productDescription.length < 10) {\n  errors.push({\n    field: 'product_description',\n    message: 'Must be at least 10 characters describing packaging, colors, and branding.'\n  });\n}\n\nif (brandName.length < 2 || brandName.length > 60) {\n  errors.push({\n    field: 'brand_name',\n    message: 'Must be between 2 and 60 characters.'\n  });\n}\n\nconst safeEnv = typeof $env === 'object' && $env !== null ? $env : {};\nconst envMockMode = (safeEnv.MOCK_MODE ?? 'true').toString().toLowerCase() !== 'false';\nconst mockMode = typeof payload.mock_mode === 'boolean' ? payload.mock_mode : envMockMode;\n\nconst llmApiUrl = (safeEnv.LLM_API_URL || 'https://api.openai.com/v1/chat/completions').trim();\nconst llmApiKey = (safeEnv.LLM_API_KEY || '').trim();\nconst llmModel = (safeEnv.LLM_MODEL || 'gpt-4o-mini').trim();\n\nconst imageEditProvider = (safeEnv.IMAGE_EDIT_PROVIDER || 'none').trim();\nconst imageEditApiUrl = (safeEnv.IMAGE_EDIT_API_URL || '').trim();\nconst imageEditApiKey = (safeEnv.IMAGE_EDIT_API_KEY || '').trim();\nconst imageEditModel = (safeEnv.IMAGE_EDIT_MODEL || '').trim();\n\nconst useLiveLlm = !mockMode && llmApiKey.length > 0 && llmApiUrl.length > 0;\nconst useLiveImageEdit = !mockMode && imageEditApiKey.length > 0 && imageEditApiUrl.length > 0;\n\nconst executionId = `sucksi_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;\n\nreturn [{\n  json: {\n    is_valid: errors.length === 0,\n    validation_errors: errors,\n    request: {\n      product_image_url: productImageUrl,\n      scene_image_url: sceneImageUrl,\n      product_description: productDescription,\n      brand_name: brandName,\n      scene_context_hint: typeof payload.scene_context_hint === 'string' ? payload.scene_context_hint.trim() : ''\n    },\n    config: {\n      mock_mode: mockMode,\n      use_live_llm: useLiveLlm,\n      llm_api_url: llmApiUrl,\n      llm_model: llmModel,\n      llm_configured: llmApiKey.length > 0,\n      use_live_image_edit: useLiveImageEdit,\n      image_edit_provider: imageEditProvider,\n      image_edit_api_url: imageEditApiUrl,\n      image_edit_model: imageEditModel,\n      image_edit_configured: imageEditApiKey.length > 0 && imageEditApiUrl.length > 0\n    },\n    pipeline_meta: {\n      workflow_name: 'sucksi-ai-product-placement',\n      execution_id: executionId,\n      timestamp: new Date().toISOString(),\n      brand_name: brandName\n    }\n  }\n}];"
+      },
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [380, 360]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-is-valid",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [600, 360]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\n  execution_status: 'validation_failed',\n  status_message: 'Request failed input validation. Check validation_errors and retry.',\n  mock_mode: $json.config.mock_mode,\n  pipeline_meta: $json.pipeline_meta,\n  validation_errors: $json.validation_errors,\n  scene_analysis: null,\n  generated_prompt: null,\n  editing_instructions: null,\n  output_image_url: null\n} }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Respond 400 (Invalid Input)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [840, 560]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-use-live-llm",
+              "leftValue": "={{ $json.config.use_live_llm }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Use Live LLM API?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [840, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.config.llm_api_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.LLM_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  model: $json.config.llm_model,\n  response_format: { type: 'json_object' },\n  messages: [\n    {\n      role: 'system',\n      content: 'You are a commercial art director and scene analyst. Return strict JSON with keys: environment, lighting {type, direction, color_temperature, intensity, shadow_quality}, camera_angle, composition, perspective, empty_placement_areas [{zone, coordinates_hint, surface, suitability_score, rationale}], visual_style {mood, palette, depth_of_field, grain_texture}.'\n    },\n    {\n      role: 'user',\n      content: [\n        {\n          type: 'text',\n          text: 'Analyze this lifestyle scene for placing a ' + $json.request.brand_name + ' product: ' + $json.request.product_description\n        },\n        {\n          type: 'image_url',\n          image_url: { url: $json.request.scene_image_url }\n        }\n      ]\n    }\n  ],\n  temperature: 0.2\n} }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Scene Analyst (LLM API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1080, 140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const upstream = $('Validate Input').first().json;\nconst llmResponse = $input.first().json || {};\n\nlet parsedAnalysis = null;\nlet parseError = null;\n\ntry {\n  const content = llmResponse?.choices?.[0]?.message?.content;\n  if (typeof content === 'string') {\n    parsedAnalysis = JSON.parse(content);\n  } else if (content && typeof content === 'object') {\n    parsedAnalysis = content;\n  } else {\n    throw new Error(llmResponse?.error?.message || 'LLM response did not contain choices[0].message.content');\n  }\n} catch (err) {\n  parseError = err.message;\n}\n\nif (!parsedAnalysis) {\n  throw new Error(`Scene Analyst (LLM API) failed: ${parseError}`);\n}\n\nconst sceneAnalysis = {\n  analysis_source: 'live_llm',\n  model_used: upstream.config.llm_model,\n  environment: parsedAnalysis.environment || 'Unspecified lifestyle environment',\n  lighting: {\n    type: parsedAnalysis.lighting?.type || 'Mixed natural and ambient',\n    direction: parsedAnalysis.lighting?.direction || 'Side key light',\n    color_temperature: parsedAnalysis.lighting?.color_temperature || 'Neutral (~5000K)',\n    intensity: parsedAnalysis.lighting?.intensity || 'Medium contrast',\n    shadow_quality: parsedAnalysis.lighting?.shadow_quality || 'Soft diffused edge'\n  },\n  camera_angle: parsedAnalysis.camera_angle || 'Slight high-angle 3/4 view',\n  composition: parsedAnalysis.composition || 'Rule-of-thirds foreground anchor with negative space',\n  perspective: parsedAnalysis.perspective || 'Single-point natural perspective matching eye level',\n  empty_placement_areas: Array.isArray(parsedAnalysis.empty_placement_areas) && parsedAnalysis.empty_placement_areas.length > 0\n    ? parsedAnalysis.empty_placement_areas\n    : [{\n        zone: 'foreground-right',\n        coordinates_hint: 'x: 58%-78%, y: 60%-82%',\n        surface: 'Primary resting surface',\n        suitability_score: 0.9,\n        rationale: 'Clear negative space in natural focal plane.'\n      }],\n  visual_style: {\n    mood: parsedAnalysis.visual_style?.mood || 'Modern commercial lifestyle',\n    palette: Array.isArray(parsedAnalysis.visual_style?.palette) ? parsedAnalysis.visual_style.palette : ['#111113', '#F5F5F7', '#B6FF00'],\n    depth_of_field: parsedAnalysis.visual_style?.depth_of_field || 'Shallow (f/2.2 - f/2.8)',\n    grain_texture: parsedAnalysis.visual_style?.grain_texture || 'Clean digital with subtle film grain'\n  }\n};\n\nreturn [{\n  json: {\n    ...upstream,\n    scene_analysis: sceneAnalysis\n  }\n}];"
+      },
+      "id": "a1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Normalize Scene Analysis (Live)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 140]
+    },
+    {
+      "parameters": {
+        "jsCode": "const upstream = $input.first().json;\nconst { request, config } = upstream;\n\nconst combinedText = `${request.scene_image_url} ${request.product_description} ${request.scene_context_hint}`.toLowerCase();\n\nconst isGym = /(gym|workout|bench|fitness|weight|dumbbell|training|1534438327276)/.test(combinedText);\nconst isSkate = /(skate|street|urban|concrete|golden|dusk|outdoor|park|1547447134)/.test(combinedText);\nconst isNeon = /(neon|studio|desk|cyber|led|magenta|cyan|night|setup|1593062096033)/.test(combinedText);\n\nlet preset;\n\nif (isGym) {\n  preset = {\n    environment: 'Moody indoor strength-training gym with matte rubber flooring, textured steel equipment, and a clean leather workout bench in the foreground.',\n    lighting: {\n      type: 'Overhead tungsten spotlight with subtle cool ambient fill',\n      direction: 'Top-front-left (approx. 55° elevation, 30° azimuth)',\n      color_temperature: 'Warm-neutral (~3800K key, ~5600K cool rim)',\n      intensity: 'High contrast directional key with dramatic falloff',\n      shadow_quality: 'Defined contact shadow with medium-soft cast edge'\n    },\n    camera_angle: 'Low-to-eye-level 3/4 commercial angle tilted slightly downward (~15°)',\n    composition: 'Asymmetric foreground hero zone on the bench edge; background weight racks fall out of focus to preserve product legibility.',\n    perspective: 'Two-point perspective converging subtly behind the bench; horizontal bench grain guides the eye toward center-right.',\n    empty_placement_areas: [\n      {\n        zone: 'foreground-right-bench',\n        coordinates_hint: 'x: 56%-76%, y: 62%-84%',\n        surface: 'Matte black textured gym bench leather',\n        suitability_score: 0.94,\n        rationale: 'Unobstructed dark surface makes high-contrast packaging and brand wordmark pop immediately.'\n      },\n      {\n        zone: 'midground-left-ledge',\n        coordinates_hint: 'x: 16%-32%, y: 55%-72%',\n        surface: 'Brushed metal rack shelf',\n        suitability_score: 0.72,\n        rationale: 'Secondary option with metallic reflections, slightly smaller apparent scale.'\n      }\n    ],\n    visual_style: {\n      mood: 'Gritty, high-energy athletic editorial',\n      palette: ['#0F1012', '#26292E', '#F4F4F5', '#FF2E93', '#B8FF00'],\n      depth_of_field: 'Shallow commercial prime lens (50mm, f/2.0)',\n      grain_texture: 'Subtle crisp digital grain with micro-contrast'\n    }\n  };\n} else if (isSkate) {\n  preset = {\n    environment: 'Sun-washed urban concrete skatepark at golden hour with brushed ledges, faint wheel scuff marks, and dramatic diagonal shadows.',\n    lighting: {\n      type: 'Low-angle golden hour sunlight with open sky bounce',\n      direction: 'Back-right raking light (approx. 18° elevation)',\n      color_temperature: 'Warm golden (~3400K direct sun, ~6500K cool shadows)',\n      intensity: 'Strong rim lighting with crisp specular edge highlights',\n      shadow_quality: 'Long soft-edged directional shadow stretching bottom-left'\n    },\n    camera_angle: 'Dynamic low-angle street photography perspective (~22° upward/neutral tilt)',\n    composition: 'Wide rule-of-thirds layout with clean concrete ledge across lower-right frame providing natural hero staging.',\n    perspective: 'Forced shallow street perspective along the coping rail leading to open sky and distant skyline.',\n    empty_placement_areas: [\n      {\n        zone: 'foreground-right-coping',\n        coordinates_hint: 'x: 54%-78%, y: 64%-86%',\n        surface: 'Weathered light-grey concrete ledge',\n        suitability_score: 0.92,\n        rationale: 'Warm sunlit rim hits the edge while shadowed concrete anchors crisp drop shadows.'\n      },\n      {\n        zone: 'foreground-left-deck',\n        coordinates_hint: 'x: 18%-36%, y: 68%-88%',\n        surface: 'Grip-taped skate deck tail',\n        suitability_score: 0.81,\n        rationale: 'Authentic lifestyle context if resting diagonally next to sneaker or wheel edge.'\n      }\n    ],\n    visual_style: {\n      mood: 'Raw youth-culture skate zine meets polished beverage/energy campaign',\n      palette: ['#181615', '#8C857B', '#FFB347', '#FF5A1F', '#F5F0E6'],\n      depth_of_field: 'Moderate-shallow (35mm, f/2.8)',\n      grain_texture: 'Light 35mm film grain with warm highlight halation'\n    }\n  };\n} else if (isNeon) {\n  preset = {\n    environment: 'Late-night creative studio desk featuring matte dark wood, minimal hardware silhouettes, and moody ambient LED accent strips.',\n    lighting: {\n      type: 'Dual-tone LED neon rim light with soft desk lamp key',\n      direction: 'Rear-left cyan/cool accent and front-right soft key',\n      color_temperature: 'Cool-dominant (~6800K LED rim, ~4300K desk fill)',\n      intensity: 'Controlled studio contrast with glossy surface speculars',\n      shadow_quality: 'Layered soft ambient occlusion with faint colored bounce shadow'\n    },\n    camera_angle: 'Elevated 3/4 tabletop angle (~28° downward pitch)',\n    composition: 'Balanced negative space in lower-right foreground desk plane aligned with keyboard and monitor leading lines.',\n    perspective: 'Linear tabletop perspective with slight wide-angle depth (approx. 35mm equivalent).',\n    empty_placement_areas: [\n      {\n        zone: 'foreground-right-desk',\n        coordinates_hint: 'x: 60%-82%, y: 62%-85%',\n        surface: 'Matte charcoal desk mat / dark wood grain',\n        suitability_score: 0.96,\n        rationale: 'Clean flat plane directly in sharp focal zone with natural neon rim catchlight.'\n      },\n      {\n        zone: 'center-foreground-edge',\n        coordinates_hint: 'x: 38%-55%, y: 70%-90%',\n        surface: 'Desk edge near foreground crop',\n        suitability_score: 0.8,\n        rationale: 'Strong hero scale option, though requires tighter perspective foreshortening.'\n      }\n    ],\n    visual_style: {\n      mood: 'Edgy nocturnal creative-studio aesthetic',\n      palette: ['#090A0F', '#1A1C24', '#00F5FF', '#B8FF00', '#F5F5F7'],\n      depth_of_field: 'Shallow bokeh background (35mm-50mm, f/1.8)',\n      grain_texture: 'Ultra-clean commercial digital finish with subtle chromatic micro-glow'\n    }\n  };\n} else {\n  preset = {\n    environment: 'Contemporary lifestyle setting with clean foreground surface, layered background depth, and uncluttered commercial framing.',\n    lighting: {\n      type: 'Soft directional natural light with gentle ambient bounce',\n      direction: 'Front-left at 45° elevation',\n      color_temperature: 'Balanced daylight (~5200K)',\n      intensity: 'Medium-soft commercial contrast',\n      shadow_quality: 'Tight grounded contact shadow softening outward'\n    },\n    camera_angle: 'Eye-level 3/4 commercial product angle',\n    composition: 'Rule-of-thirds layout leaving clean breathing room in the lower-right foreground.',\n    perspective: 'Natural single-point perspective matching a 50mm lens.',\n    empty_placement_areas: [\n      {\n        zone: 'foreground-right-surface',\n        coordinates_hint: 'x: 56%-78%, y: 60%-84%',\n        surface: 'Primary unobstructed foreground surface',\n        suitability_score: 0.89,\n        rationale: 'Optimal hero placement with minimal visual competition and clear focal sharpness.'\n      }\n    ],\n    visual_style: {\n      mood: 'Bold contemporary consumer-brand lifestyle',\n      palette: ['#111216', '#E5E7EB', '#B8FF00', '#FF3B7F'],\n      depth_of_field: 'Shallow-moderate (50mm, f/2.8)',\n      grain_texture: 'Clean high-resolution commercial finish'\n    }\n  };\n}\n\nconst sceneAnalysis = {\n  analysis_source: config.mock_mode ? 'mock_deterministic' : 'mock_fallback_no_llm_key',\n  model_used: config.mock_mode ? 'deterministic-scene-analyzer-v1' : 'fallback-no-api-key',\n  ...preset\n};\n\nreturn [{\n  json: {\n    ...upstream,\n    scene_analysis: sceneAnalysis\n  }\n}];"
+      },
+      "id": "a1b2c3d4-0008-4000-8000-000000000008",
+      "name": "Scene Analyst (Mock Mode)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1080, 360]
+    },
+    {
+      "parameters": {
+        "jsCode": "const upstream = $input.first().json;\nconst { request, scene_analysis: scene } = upstream;\nconst primaryZone = scene.empty_placement_areas?.[0] || {\n  zone: 'foreground-right-surface',\n  coordinates_hint: 'x: 56%-78%, y: 60%-84%',\n  surface: 'primary foreground surface',\n  suitability_score: 0.9,\n  rationale: 'Clean unobstructed focal zone.'\n};\n\nconst paletteSummary = Array.isArray(scene.visual_style?.palette)\n  ? scene.visual_style.palette.join(', ')\n  : 'neutral studio tones';\n\nconst masterPrompt = [\n  `Place the exact ${request.brand_name} product shown in the reference product image (${request.product_description}) naturally into the ${primaryZone.zone} area (${primaryZone.coordinates_hint}) resting on the ${primaryZone.surface}.`,\n  `Preserve 100% of the product identity, physical proportions, wrapper geometry, material finish, exact packaging colours, and crisp, fully readable ${request.brand_name} branding and typography — do not redraw, warp, crop, or restyle the logo.`,\n  `Match the scene perspective (${scene.perspective}) and camera angle (${scene.camera_angle}) so the product sits firmly grounded on the surface with realistic scale and foreshortening.`,\n  `Integrate scene-accurate lighting: ${scene.lighting.type} coming from ${scene.lighting.direction} at ${scene.lighting.color_temperature}. Add ${scene.lighting.shadow_quality} directly beneath the product plus subtle bounced color reflections from the surrounding environment.`,\n  `Match the overall visual style (${scene.visual_style.mood}), lens depth of field (${scene.visual_style.depth_of_field}), texture/grain (${scene.visual_style.grain_texture}), and palette (${paletteSummary}). Keep the original background scene completely intact outside the placement zone.`\n].join(' ');\n\nconst negativePrompt = [\n  `misspelled ${request.brand_name} logo`,\n  'garbled or unreadable packaging text',\n  'altered brand colors or wrapper shape',\n  'oversized or miniature unrealistic proportions',\n  'floating product or missing contact shadow',\n  'mismatched light direction or color temperature',\n  'plastic CGI look or over-sharpened cutout edges',\n  'extra duplicate products, extra sticks, or distorted wrappers',\n  'unwanted watermarks or hands blocking the label'\n].join(', ');\n\nconst generatedPrompt = {\n  master_prompt: masterPrompt,\n  negative_prompt: negativePrompt,\n  preservation_checklist: {\n    product_identity: true,\n    physical_proportions: true,\n    packaging_integrity: true,\n    exact_colours: true,\n    readable_branding: true,\n    lighting_match: true,\n    perspective_match: true\n  },\n  lighting_integration_notes: `Apply ${scene.lighting.direction} key light (${scene.lighting.color_temperature}) with ${scene.lighting.intensity.toLowerCase()} and ${scene.lighting.shadow_quality.toLowerCase()}. Add subtle rim catchlight along glossy candy/foil edges.`,\n  perspective_placement_notes: `Anchor onto ${primaryZone.surface} inside ${primaryZone.coordinates_hint}. Align stick/wrapper resting plane with scene horizon (${scene.perspective}).`,\n  camera_depth_notes: `Match ${scene.camera_angle} and ${scene.visual_style.depth_of_field} so the front label stays razor-sharp while distant edges soften naturally.`,\n  provider_variants: {\n    generic: masterPrompt,\n    flux_kontext: `Edit this scene photo by placing the exact ${request.brand_name} product from the reference image onto the ${primaryZone.surface} (${primaryZone.zone}). Keep all existing scene elements unchanged. Preserve exact packaging colours, proportions, and crisp ${request.brand_name} lettering. Match ${scene.lighting.type} from ${scene.lighting.direction} and add realistic contact shadow.`,\n    openai_gpt_image: `Composite the referenced ${request.brand_name} product (${request.product_description}) onto the ${primaryZone.surface} in the ${primaryZone.zone} zone. Maintain faithful product packaging, exact logo legibility, and realistic ${scene.lighting.color_temperature} illumination with grounded shadow.`\n  }\n};\n\nreturn [{\n  json: {\n    ...upstream,\n    generated_prompt: generatedPrompt\n  }\n}];"
+      },
+      "id": "a1b2c3d4-0009-4000-8000-000000000009",
+      "name": "Prompt Engineer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const upstream = $input.first().json;\nconst { request, config, scene_analysis: scene, generated_prompt: promptData } = upstream;\nconst primaryZone = scene.empty_placement_areas?.[0] || {\n  zone: 'foreground-right-surface',\n  coordinates_hint: 'x: 56%-78%, y: 60%-84%',\n  surface: 'primary foreground surface',\n  suitability_score: 0.9\n};\n\nconst editingInstructions = {\n  target_zone: primaryZone,\n  placement_transform: {\n    scale_relative_to_frame: '14%-20% width (hero foreground scale)',\n    rotation_deg: -8,\n    anchor_point: 'bottom-center contact edge',\n    depth_layer: 'foreground-midground focal plane'\n  },\n  mask_instructions: `Create a feathered soft-edge edit mask covering ${primaryZone.coordinates_hint} on the ${primaryZone.surface}, expanding 15% outward to accommodate contact and cast shadows without disturbing surrounding scene objects.`,\n  blending_steps: [\n    `1. Perspective Warp: Seat the ${request.brand_name} product onto the ${primaryZone.surface} matching ${scene.camera_angle}.`,\n    '2. Contact Shadow: Paint a tight ambient-occlusion shadow directly beneath the resting wrapper and stick contact points.',\n    `3. Cast Shadow: Project a soft directional shadow away from ${scene.lighting.direction} matching ${scene.lighting.shadow_quality}.`,\n    `4. Lighting & Rim Match: Grade highlights to ${scene.lighting.color_temperature} and add subtle specular bounce on glossy foil/candy surfaces.`,\n    `5. Optical Finish: Match ${scene.visual_style.depth_of_field} and ${scene.visual_style.grain_texture} across product edges so no cutout halo remains.`\n  ],\n  qa_checklist: [\n    `Is the ${request.brand_name} wordmark fully legible and undistorted?`,\n    'Do packaging colors match the original product reference image?',\n    'Does the product feel physically weighted on the surface (no floating)?',\n    'Do shadow direction and softness match existing objects in the scene?',\n    'Are highlights free of plastic CGI artifacts or harsh halo fringes?'\n  ],\n  provider: config.use_live_image_edit ? config.image_edit_provider : 'none',\n  api_invocation_enabled: config.use_live_image_edit,\n  api_payload_preview: {\n    model: config.image_edit_model || 'configure IMAGE_EDIT_MODEL in .env',\n    endpoint: config.image_edit_api_url || 'configure IMAGE_EDIT_API_URL in .env',\n    product_image_url: request.product_image_url,\n    scene_image_url: request.scene_image_url,\n    prompt: promptData.master_prompt,\n    negative_prompt: promptData.negative_prompt,\n    output_format: 'png'\n  }\n};\n\nreturn [{\n  json: {\n    ...upstream,\n    editing_instructions: editingInstructions\n  }\n}];"
+      },
+      "id": "a1b2c3d4-0010-4000-8000-000000000010",
+      "name": "Image Editor (Brief Builder)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1800, 260]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-use-live-image-edit",
+              "leftValue": "={{ $json.config.use_live_image_edit }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0011-4000-8000-000000000011",
+      "name": "Image Edit API Configured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2040, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.config.image_edit_api_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.IMAGE_EDIT_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  model: $json.config.image_edit_model,\n  product_image_url: $json.request.product_image_url,\n  scene_image_url: $json.request.scene_image_url,\n  prompt: $json.generated_prompt.master_prompt,\n  negative_prompt: $json.generated_prompt.negative_prompt,\n  output_format: 'png'\n} }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "a1b2c3d4-0012-4000-8000-000000000012",
+      "name": "Image Editor (Provider API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2280, 140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const upstream = $('Image Editor (Brief Builder)').first().json;\nconst apiResp = $input.first().json || {};\n\nconst candidateUrl = apiResp.output_image_url\n  || apiResp.image_url\n  || apiResp.data?.[0]?.url\n  || apiResp.images?.[0]?.url\n  || null;\n\nconst hasRealOutput = typeof candidateUrl === 'string' && /^https?:\\/\\//.test(candidateUrl);\nconst executionStatus = hasRealOutput ? 'completed' : 'image_edit_failed';\nconst statusMessage = hasRealOutput\n  ? `Image editing provider (${upstream.config.image_edit_provider}) returned an edited image.`\n  : `Image editing provider call did not return a valid output URL. ${apiResp.error?.message || 'Review provider response shape and credentials.'}`;\n\nreturn [{\n  json: {\n    execution_status: executionStatus,\n    status_message: statusMessage,\n    mock_mode: upstream.config.mock_mode,\n    pipeline_meta: {\n      ...upstream.pipeline_meta,\n      stages_completed: hasRealOutput\n        ? ['input_validation', 'scene_analyst', 'prompt_engineer', 'image_editor_brief', 'image_editor_api']\n        : ['input_validation', 'scene_analyst', 'prompt_engineer', 'image_editor_brief']\n    },\n    scene_analysis: upstream.scene_analysis,\n    generated_prompt: upstream.generated_prompt,\n    editing_instructions: upstream.editing_instructions,\n    output_image_url: hasRealOutput ? candidateUrl : null\n  }\n}];"
+      },
+      "id": "a1b2c3d4-0013-4000-8000-000000000013",
+      "name": "Format Response (Live Edit)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2520, 140]
+    },
+    {
+      "parameters": {
+        "jsCode": "const upstream = $input.first().json;\nconst modeReason = upstream.config.mock_mode\n  ? 'Running in mock mode (MOCK_MODE=true). No external image editing API was called.'\n  : 'No image editing API credentials are configured (IMAGE_EDIT_API_URL / IMAGE_EDIT_API_KEY).';\n\nreturn [{\n  json: {\n    execution_status: 'pending_image_edit',\n    status_message: `${modeReason} Scene analysis, prompt, and editing brief are ready for provider execution.`,\n    mock_mode: upstream.config.mock_mode,\n    pipeline_meta: {\n      ...upstream.pipeline_meta,\n      stages_completed: ['input_validation', 'scene_analyst', 'prompt_engineer', 'image_editor_brief']\n    },\n    scene_analysis: upstream.scene_analysis,\n    generated_prompt: upstream.generated_prompt,\n    editing_instructions: upstream.editing_instructions,\n    output_image_url: null\n  }\n}];"
+      },
+      "id": "a1b2c3d4-0014-4000-8000-000000000014",
+      "name": "Format Response (Pending)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2280, 380]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "a1b2c3d4-0015-4000-8000-000000000015",
+      "name": "Respond 200 (Success)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2780, 260]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "Use Live LLM API?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 (Invalid Input)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Live LLM API?": {
+      "main": [
+        [
+          {
+            "node": "Scene Analyst (LLM API)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Scene Analyst (Mock Mode)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scene Analyst (LLM API)": {
+      "main": [
+        [
+          {
+            "node": "Normalize Scene Analysis (Live)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Scene Analysis (Live)": {
+      "main": [
+        [
+          {
+            "node": "Prompt Engineer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scene Analyst (Mock Mode)": {
+      "main": [
+        [
+          {
+            "node": "Prompt Engineer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prompt Engineer": {
+      "main": [
+        [
+          {
+            "node": "Image Editor (Brief Builder)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image Editor (Brief Builder)": {
+      "main": [
+        [
+          {
+            "node": "Image Edit API Configured?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image Edit API Configured?": {
+      "main": [
+        [
+          {
+            "node": "Image Editor (Provider API)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Response (Pending)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image Editor (Provider API)": {
+      "main": [
+        [
+          {
+            "node": "Format Response (Live Edit)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response (Live Edit)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 (Success)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response (Pending)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 (Success)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "11111111-2222-4333-8444-555555555555",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "id": "sucksi-ai-product-placement",
+  "tags": [
+    {
+      "name": "sucksi"
+    },
+    {
+      "name": "product-placement"
+    },
+    {
+      "name": "ai-pipeline"
+    }
+  ]
+}
